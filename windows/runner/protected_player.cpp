@@ -53,14 +53,29 @@ constexpr UINT kCloseDelayMs = 250;
 // level is unknown for now and asked again next time.
 constexpr UINT kProbeTimeoutMs = 25000;
 
-// D-223: the clear copy played with sound on a black picture on Students'
-// PCs (2026-11-25/26), while PlayReady SL2000 showed it. Chromium hands a
-// clear video to the GPU as a hardware overlay (as SL3000 is, D-212), and
-// this window sits behind the app window, which DWM composes over it: the
-// overlay stays black. The clear copy therefore plays in its own WebView2
-// (own folder and browser process), where the picture is never an overlay
-// and is decoded by the processor: it is drawn like the rest of the page.
-// PlayReady's WebView2 keeps its arguments.
+// Every WebView2 of the app. Edge would wait for a click in the page before
+// playing with sound; the click is on the app's own play button. No media
+// keys in the page: the app's controls drive the video.
+// No occlusion (2026-11-26): the video window sits behind the app window,
+// which Chromium takes for an opaque window covering it (it cannot see the
+// transparent hole). The page then turns `hidden`: a clear video keeps its
+// sound and loses its picture (black, D-223), and the page's timers slow
+// down. PlayReady pictures go through Media Foundation, past the page, which
+// is why SL2000 showed while the clear copy stayed black. Nor is a page in a
+// hidden window slowed down: the PlayReady probe runs in one, and a probe
+// past kProbeTimeoutMs sent the video to the clear copy (2026-11-26).
+// Passed through the environment options: the runtime ignores
+// WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS (checked on 157).
+constexpr wchar_t kBrowserArguments[] =
+    L"--autoplay-policy=no-user-gesture-required "
+    L"--disable-features=HardwareMediaKeyHandling,CalculateNativeWinOcclusion "
+    L"--disable-backgrounding-occluded-windows "
+    L"--disable-renderer-backgrounding "
+    L"--disable-background-timer-throttling";
+
+// D-223: the clear copy plays in its own WebView2 (own folder and browser
+// process), its picture never a hardware overlay and decoded by the
+// processor, drawn like the rest of the page.
 constexpr wchar_t kClearArguments[] =
     L"--disable-direct-composition-video-overlays "
     L"--disable-accelerated-video-decode";
@@ -679,15 +694,7 @@ LRESULT CALLBACK VideoWindow::WndProc(HWND window, UINT message, WPARAM wparam,
 ProtectedPlayback::ProtectedPlayback(flutter::BinaryMessenger* messenger,
                                      HWND main_window, HWND view_window)
     : messenger_(messenger), main_window_(main_window), view_window_(view_window) {
-  // Edge would wait for a click in the page before playing with sound; the
-  // click is on the app's own play button. No media keys in the page: the
-  // app's controls drive the video.
-  ::SetEnvironmentVariableW(
-      L"WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS",
-      L"--autoplay-policy=no-user-gesture-required "
-      L"--disable-features=HardwareMediaKeyHandling");
-
-  drm_ = std::make_unique<flutter::MethodChannel<EncodableValue>>(
+  drm_ =std::make_unique<flutter::MethodChannel<EncodableValue>>(
       messenger, "nova/drm", &Codec());
   drm_->SetMethodCallHandler(
       [this](const MethodCall<EncodableValue>& call,
@@ -779,13 +786,14 @@ void ProtectedPlayback::WithEnvironment(bool clear, Environment ready) {
       waiter(runtime.environment.Get(), runtime.error);
     }
   };
-  // Added to WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS (set in the constructor).
-  ComPtr<CoreWebView2EnvironmentOptions> options;
+  std::wstring arguments = kBrowserArguments;
   if (clear) {
-    options = Microsoft::WRL::Make<CoreWebView2EnvironmentOptions>();
-    if (options != nullptr) {
-      options->put_AdditionalBrowserArguments(kClearArguments);
-    }
+    arguments += std::wstring(L" ") + kClearArguments;
+  }
+  ComPtr<CoreWebView2EnvironmentOptions> options =
+      Microsoft::WRL::Make<CoreWebView2EnvironmentOptions>();
+  if (options != nullptr) {
+    options->put_AdditionalBrowserArguments(arguments.c_str());
   }
   const std::wstring folder = UserDataFolder(clear);
   std::weak_ptr<int> life = life_;
