@@ -107,7 +107,8 @@ class VideoWindow {
 
 // Registers `nova/protected_player` (create) and `nova/drm`
 // (playreadyLevel: "SL3000", "SL2000" or null, like Android's widevineLevel)
-// and owns the shared WebView2 environment and every video window.
+// and owns the WebView2 environments (PlayReady's and the clear copy's,
+// D-223) and every video window.
 class ProtectedPlayback {
  public:
   ProtectedPlayback(flutter::BinaryMessenger* messenger, HWND main_window,
@@ -134,7 +135,16 @@ class ProtectedPlayback {
  private:
   using Environment = std::function<void(ICoreWebView2Environment*, HRESULT)>;
 
-  void WithEnvironment(Environment ready);
+  // One WebView2 runtime: its own user data folder, browser process and
+  // browser arguments.
+  struct Runtime {
+    Microsoft::WRL::ComPtr<ICoreWebView2Environment> environment;
+    HRESULT error = S_OK;
+    std::vector<Environment> waiters;
+  };
+
+  // [clear]: the clear copy's runtime (D-223), else PlayReady's.
+  void WithEnvironment(bool clear, Environment ready);
   void Create(const flutter::EncodableValue* arguments,
               std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result);
   void PlayReadyLevel(
@@ -150,9 +160,8 @@ class ProtectedPlayback {
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> drm_;
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> players_channel_;
 
-  Microsoft::WRL::ComPtr<ICoreWebView2Environment> environment_;
-  HRESULT environment_error_ = S_OK;
-  std::vector<Environment> environment_waiters_;
+  Runtime protected_runtime_;
+  Runtime clear_runtime_;
 
   std::map<int64_t, std::unique_ptr<VideoWindow>> players_;
   int64_t next_id_ = 1;

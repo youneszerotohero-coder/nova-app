@@ -11,6 +11,10 @@
 #include <set>
 #include <utility>
 
+#pragma warning(push, 0)
+#include <WebView2EnvironmentOptions.h>
+#pragma warning(pop)
+
 #include "capture_exclusion.h"
 #include "json_writer.h"
 
@@ -48,6 +52,18 @@ constexpr UINT kCloseDelayMs = 250;
 // A first WebView2 start on a slow PC can take seconds; past this the
 // level is unknown for now and asked again next time.
 constexpr UINT kProbeTimeoutMs = 25000;
+
+// D-223: the clear copy played with sound on a black picture on Students'
+// PCs (2026-11-25/26), while PlayReady SL2000 showed it. Chromium hands a
+// clear video to the GPU as a hardware overlay (as SL3000 is, D-212), and
+// this window sits behind the app window, which DWM composes over it: the
+// overlay stays black. The clear copy therefore plays in its own WebView2
+// (own folder and browser process), where the picture is never an overlay
+// and is decoded by the processor: it is drawn like the rest of the page.
+// PlayReady's WebView2 keeps its arguments.
+constexpr wchar_t kClearArguments[] =
+    L"--disable-direct-composition-video-overlays "
+    L"--disable-accelerated-video-decode";
 
 const flutter::StandardMethodCodec& Codec() {
   return flutter::StandardMethodCodec::GetInstance();
@@ -113,13 +129,14 @@ const wchar_t* PlayerFileType(const std::wstring& name) {
   return nullptr;
 }
 
-std::wstring UserDataFolder() {
+std::wstring UserDataFolder(bool clear) {
   PWSTR local = nullptr;
   std::wstring folder;
   if (SUCCEEDED(::SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr,
                                        &local)) &&
       local != nullptr) {
-    folder = std::wstring(local) + L"\\NOVA\\WebView2";
+    folder = std::wstring(local) +
+             (clear ? L"\\NOVA\\WebView2Clear" : L"\\NOVA\\WebView2");
   }
   if (local != nullptr) {
     ::CoTaskMemFree(local);
@@ -741,47 +758,56 @@ std::wstring ProtectedPlayback::PlayerFolder() {
   return folder + L"\\data\\nova_player";
 }
 
-void ProtectedPlayback::WithEnvironment(Environment ready) {
-  if (environment_ != nullptr) {
-    ready(environment_.Get(), S_OK);
+void ProtectedPlayback::WithEnvironment(bool clear, Environment ready) {
+  Runtime& runtime = clear ? clear_runtime_ : protected_runtime_;
+  if (runtime.environment != nullptr) {
+    ready(runtime.environment.Get(), S_OK);
     return;
   }
-  if (FAILED(environment_error_)) {
-    ready(nullptr, environment_error_);
+  if (FAILED(runtime.error)) {
+    ready(nullptr, runtime.error);
     return;
   }
-  environment_waiters_.push_back(std::move(ready));
-  if (environment_waiters_.size() > 1) {
+  runtime.waiters.push_back(std::move(ready));
+  if (runtime.waiters.size() > 1) {
     return;
   }
-  const auto flush = [this]() {
-    std::vector<Environment> waiters = std::move(environment_waiters_);
-    environment_waiters_.clear();
+  const auto flush = [&runtime]() {
+    std::vector<Environment> waiters = std::move(runtime.waiters);
+    runtime.waiters.clear();
     for (Environment& waiter : waiters) {
-      waiter(environment_.Get(), environment_error_);
+      waiter(runtime.environment.Get(), runtime.error);
     }
   };
-  const std::wstring folder = UserDataFolder();
+  // Added to WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS (set in the constructor).
+  ComPtr<CoreWebView2EnvironmentOptions> options;
+  if (clear) {
+    options = Microsoft::WRL::Make<CoreWebView2EnvironmentOptions>();
+    if (options != nullptr) {
+      options->put_AdditionalBrowserArguments(kClearArguments);
+    }
+  }
+  const std::wstring folder = UserDataFolder(clear);
   std::weak_ptr<int> life = life_;
   const HRESULT started = ::CreateCoreWebView2EnvironmentWithOptions(
-      nullptr, folder.empty() ? nullptr : folder.c_str(), nullptr,
+      nullptr, folder.empty() ? nullptr : folder.c_str(), options.Get(),
       Callback<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler>(
-          [this, life, flush](HRESULT result,
-                              ICoreWebView2Environment* environment) -> HRESULT {
+          [life, &runtime, flush](HRESULT result,
+                                  ICoreWebView2Environment* environment) -> HRESULT {
             if (life.expired()) {
               return S_OK;
             }
             if (SUCCEEDED(result) && environment != nullptr) {
-              environment_ = environment;
+              runtime.environment = environment;
             } else {
-              environment_error_ = FAILED(result) ? result : E_FAIL;
+              runtime.error = FAILED(result) ? result : E_FAIL;
             }
             flush();
             return S_OK;
           })
           .Get());
   if (FAILED(started)) {
-    environment_error_ = started;
+    runtime.error = started;
     flush();
   }
 }
@@ -790,6 +816,9 @@ void ProtectedPlayback::Create(
     const EncodableValue* arguments,
     std::unique_ptr<MethodResult<EncodableValue>> result) {
   const int64_t id = next_id_++;
+  const auto* params =
+      arguments != nullptr ? std::get_if<EncodableMap>(arguments) : nullptr;
+  const bool clear = params != nullptr && Flag(*params, "clear");
   auto window = std::make_unique<VideoWindow>(
       this, id, arguments != nullptr ? ToJson(*arguments) : std::string("{}"),
       false);
@@ -800,8 +829,8 @@ void ProtectedPlayback::Create(
   players_[id] = std::move(window);
   UpdateTransparency();
   std::weak_ptr<int> life = life_;
-  WithEnvironment([this, life, id](ICoreWebView2Environment* environment,
-                                   HRESULT error) {
+  WithEnvironment(clear, [this, life, id](ICoreWebView2Environment* environment,
+                                          HRESULT error) {
     if (life.expired()) {
       return;
     }
@@ -842,8 +871,8 @@ void ProtectedPlayback::PlayReadyLevel(
     return;
   }
   std::weak_ptr<int> life = life_;
-  WithEnvironment([this, life](ICoreWebView2Environment* environment,
-                               HRESULT error) {
+  WithEnvironment(false, [this, life](ICoreWebView2Environment* environment,
+                                      HRESULT error) {
     if (!life.expired() && probe_ != nullptr && probe_running_) {
       probe_->Attach(environment, error);
     }
