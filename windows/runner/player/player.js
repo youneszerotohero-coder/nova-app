@@ -81,21 +81,21 @@
     }
   }
 
-  // 2026-11-27: software PlayReady (SL2000) first, which every Windows 10/11
-  // PC has, then hardware (SL3000) for at most HARDWARE_PROBE_MS. A hardware
-  // check that did not answer left the app without a level, and the video
-  // went to the clear copy.
+  // Hardware (SL3000) first, as up to 0.5.9, then software (SL2000).
+  // 2026-11-27: the hardware check gets HARDWARE_PROBE_MS at most: one that
+  // did not answer left the app without a level, and the video went to the
+  // clear copy.
   const HARDWARE_PROBE_MS = 6000;
 
   async function probe() {
     let level = 'none';
-    if (navigator.requestMediaKeySystemAccess && await granted(PLAYREADY, '2000')) {
-      level = '2000';
+    if (navigator.requestMediaKeySystemAccess) {
       const hardware = await Promise.race([
         granted(PLAYREADY_HARDWARE, '3000'),
         new Promise((resolve) => { setTimeout(() => resolve(false), HARDWARE_PROBE_MS); }),
       ]);
       if (hardware) level = '3000';
+      else if (await granted(PLAYREADY, '2000')) level = '2000';
     }
     send('probe:' + level);
   }
@@ -320,19 +320,24 @@
     emit({ event: 'playing', value: false });
     emit({ event: 'state', state: 'ended' });
   });
-  if (video.requestVideoFrameCallback) video.requestVideoFrameCallback(countFrame);
+  if (video.requestVideoFrameCallback) video.requestVideoFrameCallback(firstVideoFrame);
 
   // Picture check (2026-11-27) ------------------------------------------
 
   // Once a video has played PICTURE_CHECK_MS, the page tells the app what it
-  // drew: frames presented on the page (none for PlayReady, whose frames go
-  // through Media Foundation; none either for a page Chromium takes for
+  // drew: frames presented on the page (none for a page Chromium takes for
   // hidden), frames decoded and dropped, and the time the page was hidden.
   // The app adds it to its playback diagnostics, so the clear copy's black
-  // picture (sound, no picture) is measured on the Students' own PCs.
+  // picture (sound, no picture) is measured on the Students' own PCs. Frames
+  // are counted for the clear copy only: PlayReady keeps 0.5.9's single
+  // first-frame callback (its frames go through Media Foundation).
+  function firstVideoFrame() {
+    markFirstFrame();
+    if (params !== null && params.clear) countFrame();
+  }
+
   function countFrame() {
     presented += 1;
-    markFirstFrame();
     video.requestVideoFrameCallback(countFrame);
   }
 

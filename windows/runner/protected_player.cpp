@@ -55,34 +55,28 @@ constexpr UINT kCloseDelayMs = 250;
 // copy, black on PCs with a graphics card (2026-11-26/27).
 constexpr UINT kProbeTimeoutMs = 25000;
 
-// Every WebView2 of the app. Edge would wait for a click in the page before
-// playing with sound; the click is on the app's own play button. No media
-// keys in the page: the app's controls drive the video.
-// No occlusion (2026-11-26): the video window sits behind the app window,
-// which Chromium takes for an opaque window covering it (it cannot see the
-// transparent hole). The page then turns `hidden`: a clear video keeps its
-// sound and loses its picture (black, D-223), and the page's timers slow
-// down. PlayReady pictures go through Media Foundation, past the page, which
-// is why SL2000 showed while the clear copy stayed black. Nor is a page in a
-// hidden window slowed down: the PlayReady probe runs in one, and a probe
-// past kProbeTimeoutMs sent the video to the clear copy (2026-11-26).
+// The clear copy's WebView2 only (D-223: its own folder and browser process).
+// PlayReady's WebView2 takes no argument, as up to 0.5.9: with 0.5.11's
+// arguments its page stayed visible and presented frames, and the PlayReady
+// picture was black on the owner's PC (2026-11-27), where 0.5.7 had shown it.
+// - No occlusion (2026-11-26): the video window sits behind the app window,
+//   which Chromium takes for an opaque window covering it (it cannot see the
+//   transparent hole). The page then turns `hidden` and a clear video keeps
+//   its sound without its picture; its timers slow down too.
+// - Drawn by the processor (--disable-gpu, 2026-11-27): the clear picture
+//   stayed black on a PC with a graphics card (MSI laptop, 0.5.9+31); the
+//   GitHub runner, which has none, presents it. Decoded by the processor and
+//   never a hardware overlay (D-223).
+// - Edge would wait for a click in the page before playing with sound; no
+//   media keys in the page: the app's controls drive the video.
 // Passed through the environment options: the runtime ignores
 // WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS (checked on 157).
-constexpr wchar_t kBrowserArguments[] =
+constexpr wchar_t kClearArguments[] =
     L"--autoplay-policy=no-user-gesture-required "
     L"--disable-features=HardwareMediaKeyHandling,CalculateNativeWinOcclusion "
     L"--disable-backgrounding-occluded-windows "
     L"--disable-renderer-backgrounding "
-    L"--disable-background-timer-throttling";
-
-// D-223: the clear copy plays in its own WebView2 (own folder and browser
-// process), its picture never a hardware overlay and decoded by the
-// processor, drawn like the rest of the page. 2026-11-27: the whole page is
-// drawn by the processor too (--disable-gpu). The clear picture stayed black
-// on a PC with a graphics card (MSI laptop, 0.5.9+31) and showed on the
-// GitHub runner, which has none: this WebView2 now draws the way the runner
-// does. PlayReady needs the graphics card (Media Foundation) and keeps it.
-constexpr wchar_t kClearArguments[] =
+    L"--disable-background-timer-throttling "
     L"--disable-gpu "
     L"--disable-direct-composition-video-overlays "
     L"--disable-accelerated-video-decode";
@@ -702,7 +696,16 @@ LRESULT CALLBACK VideoWindow::WndProc(HWND window, UINT message, WPARAM wparam,
 ProtectedPlayback::ProtectedPlayback(flutter::BinaryMessenger* messenger,
                                      HWND main_window, HWND view_window)
     : messenger_(messenger), main_window_(main_window), view_window_(view_window) {
-  drm_ =std::make_unique<flutter::MethodChannel<EncodableValue>>(
+  // Exactly as up to 0.5.9 (2026-11-27): PlayReady's WebView2 runs the way it
+  // ran when its picture showed. The browser process never shows these
+  // arguments on its command line (runtime 157); the clear copy's go through
+  // its environment options (kClearArguments).
+  ::SetEnvironmentVariableW(
+      L"WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS",
+      L"--autoplay-policy=no-user-gesture-required "
+      L"--disable-features=HardwareMediaKeyHandling");
+
+  drm_ = std::make_unique<flutter::MethodChannel<EncodableValue>>(
       messenger, "nova/drm", &Codec());
   drm_->SetMethodCallHandler(
       [this](const MethodCall<EncodableValue>& call,
@@ -793,14 +796,13 @@ void ProtectedPlayback::WithEnvironment(bool clear, Environment ready) {
 // the folder is damaged), and a second failure is only told to the waiters:
 // the next video starts again.
 void ProtectedPlayback::StartEnvironment(bool clear, bool spare) {
-  std::wstring arguments = kBrowserArguments;
+  // PlayReady: no options at all, exactly as up to 0.5.9.
+  ComPtr<CoreWebView2EnvironmentOptions> options;
   if (clear) {
-    arguments += std::wstring(L" ") + kClearArguments;
-  }
-  ComPtr<CoreWebView2EnvironmentOptions> options =
-      Microsoft::WRL::Make<CoreWebView2EnvironmentOptions>();
-  if (options != nullptr) {
-    options->put_AdditionalBrowserArguments(arguments.c_str());
+    options = Microsoft::WRL::Make<CoreWebView2EnvironmentOptions>();
+    if (options != nullptr) {
+      options->put_AdditionalBrowserArguments(kClearArguments);
+    }
   }
   std::wstring folder = UserDataFolder(clear);
   if (spare && !folder.empty()) {
