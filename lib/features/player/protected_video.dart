@@ -55,17 +55,24 @@ Future<DrmSupport> detectDrmSupport() async {
     case TargetPlatform.iOS:
       return DrmSupport.fairplay;
     case TargetPlatform.windows:
-      // `SL3000`, `SL2000` or null, probed through the player's own CDM
-      // (protected_player.cpp), like Android's `widevineLevel`.
+      // `SL3000`, `SL2000` or `none`, probed through the player's own CDM
+      // (protected_player.cpp), like Android's `widevineLevel`. 2026-11-27:
+      // `unknown` (no answer within 25 s) plays PlayReady SL2000, which every
+      // Windows 10/11 PC has, instead of asking for the clear copy, whose
+      // picture stayed black on PCs with a graphics card; `none` and `error`
+      // (the probe's WebView2 failed) still ask for the clear copy.
+      final Stopwatch clock = Stopwatch()..start();
       try {
         final String? level =
             await const MethodChannel('nova/drm').invokeMethod<String>('playreadyLevel');
+        WindowsProbe._record(level ?? 'none', clock.elapsedMilliseconds);
         return switch (level) {
           'SL3000' => DrmSupport.hardware,
-          'SL2000' => DrmSupport.software,
+          'SL2000' || 'unknown' => DrmSupport.software,
           _ => DrmSupport.none,
         };
       } on PlatformException {
+        WindowsProbe._record('error', clock.elapsedMilliseconds);
         return DrmSupport.none;
       } on MissingPluginException {
         return DrmSupport.unsupported;
@@ -87,6 +94,60 @@ Future<DrmSupport> detectDrmSupport() async {
     default:
       return DrmSupport.unsupported;
   }
+}
+
+/// The PC app's last PlayReady probe (2026-11-27), for the playback
+/// diagnostics: its answer (`SL3000`, `SL2000`, `none`, `unknown` or
+/// `error`) and how long the player waited for it.
+class WindowsProbe {
+  WindowsProbe._();
+
+  static String? answer;
+  static int waitedMs = 0;
+
+  static void _record(String level, int ms) {
+    answer = level;
+    waitedMs = ms;
+  }
+}
+
+/// What the PC app's player page drew once a video had played 10 s
+/// (2026-11-27): frames presented on the page (none for PlayReady, whose
+/// frames go through Media Foundation; none either for a page Chromium takes
+/// for hidden), frames decoded and dropped (-1: unknown), and how long the
+/// page was hidden.
+class PictureCheck {
+  const PictureCheck({
+    required this.presented,
+    required this.decoded,
+    required this.dropped,
+    required this.hiddenMs,
+    required this.playedMs,
+    required this.visible,
+  });
+
+  factory PictureCheck.fromEvent(Map<dynamic, dynamic> event) {
+    int count(String key) => event[key] is num ? (event[key] as num).toInt() : -1;
+    return PictureCheck(
+      presented: count('presented'),
+      decoded: count('decoded'),
+      dropped: count('dropped'),
+      hiddenMs: count('hiddenMs'),
+      playedMs: count('playedMs'),
+      visible: event['visible'] == true,
+    );
+  }
+
+  final int presented;
+  final int decoded;
+  final int dropped;
+  final int hiddenMs;
+  final int playedMs;
+  final bool visible;
+
+  /// The clear copy draws through the page: no frame presented there is a
+  /// black picture with sound.
+  bool blackClearPicture({required bool clear}) => clear && presented <= 0;
 }
 
 /// Live state of the native player.
@@ -254,6 +315,8 @@ class ProtectedVideoController extends ValueNotifier<VideoState> {
         );
       case 'firstFrame':
         value = value.copyWith(firstFrame: true);
+      case 'picture':
+        onPictureCheck?.call(PictureCheck.fromEvent(event));
       case 'drm':
         if (event['fallback'] == true) value = value.copyWith(drmFallbacks: value.drmFallbacks + 1);
       case 'tracks':
@@ -351,6 +414,9 @@ class ProtectedVideoController extends ValueNotifier<VideoState> {
 
   /// Kept for a native view attached later (a player created in full screen).
   bool _fill = false;
+
+  /// PC app (2026-11-27): told once a video has played 10 s.
+  void Function(PictureCheck check)? onPictureCheck;
 
   /// A renewed Live entitlement for future licence requests.
   Future<void> renewToken(String token) => _call('renewToken', <String, Object>{'token': token});

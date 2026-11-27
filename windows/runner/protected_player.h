@@ -105,10 +105,11 @@ class VideoWindow {
   std::vector<std::string> pending_events_;
 };
 
-// Registers `nova/protected_player` (create) and `nova/drm`
-// (playreadyLevel: "SL3000", "SL2000" or null, like Android's widevineLevel)
-// and owns the WebView2 environments (PlayReady's and the clear copy's,
-// D-223) and every video window.
+// Registers `nova/protected_player` (create) and `nova/drm` (playreadyLevel:
+// "SL3000", "SL2000" or "none", like Android's widevineLevel; "unknown" when
+// the probe gave no answer in time and "error" when its WebView2 failed,
+// 2026-11-27) and owns the WebView2 environments (PlayReady's and the clear
+// copy's, D-223) and every video window.
 class ProtectedPlayback {
  public:
   ProtectedPlayback(flutter::BinaryMessenger* messenger, HWND main_window,
@@ -126,8 +127,9 @@ class ProtectedPlayback {
 
   // Called by the video windows.
   void Remove(VideoWindow* window);
-  // [definitive]: the probe answered (or WebView2 is missing); a timeout is
-  // not kept, so the next video asks again.
+  // [definitive]: the probe's page answered ("SL3000", "SL2000", "none"),
+  // kept for the app's run; "unknown" and "error" are not, so the next video
+  // asks again.
   void ProbeFinished(const std::string& level, bool definitive);
   void HardwareFailed() { hardware_failed_ = true; }
   static std::wstring PlayerFolder();
@@ -139,17 +141,19 @@ class ProtectedPlayback {
   // browser arguments.
   struct Runtime {
     Microsoft::WRL::ComPtr<ICoreWebView2Environment> environment;
-    HRESULT error = S_OK;
     std::vector<Environment> waiters;
   };
 
   // [clear]: the clear copy's runtime (D-223), else PlayReady's.
   void WithEnvironment(bool clear, Environment ready);
+  // Starts [clear]'s runtime in its folder, or [spare]: in a folder of this
+  // process alone.
+  void StartEnvironment(bool clear, bool spare);
   void Create(const flutter::EncodableValue* arguments,
               std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result);
   void PlayReadyLevel(
       std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result);
-  void AnswerLevel();
+  void AnswerLevel(const std::string& level);
   void UpdateTransparency();
 
   flutter::BinaryMessenger* messenger_;

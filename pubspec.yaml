@@ -2,7 +2,7 @@ name: nova_mobile
 description: "NOVA e-learning mobile app."
 publish_to: 'none'
 
-version: 0.5.10+33
+version: 0.5.11+35
 
 environment:
   sdk: ^3.13.3
