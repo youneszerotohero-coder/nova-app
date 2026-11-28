@@ -56,9 +56,12 @@ constexpr UINT kCloseDelayMs = 250;
 constexpr UINT kProbeTimeoutMs = 25000;
 
 // The clear copy's WebView2 only (D-223: its own folder and browser process).
-// PlayReady's WebView2 takes no argument, as up to 0.5.9: with 0.5.11's
-// arguments its page stayed visible and presented frames, and the PlayReady
-// picture was black on the owner's PC (2026-11-27), where 0.5.7 had shown it.
+// PlayReady's WebView2 takes no argument at all (2026-11-28): with browser
+// arguments its page stays visible and decodes frames, and the PlayReady
+// picture is black with sound. Seen on the owner's PC with 0.5.11's arguments
+// (2026-11-27) and, on runtime 158.0.4370.45, with the two arguments of
+// WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS that every version up to 0.5.12 set:
+// the same PlayReady stream in the same window arrangement shows without them.
 // - No occlusion (2026-11-26): the video window sits behind the app window,
 //   which Chromium takes for an opaque window covering it (it cannot see the
 //   transparent hole). The page then turns `hidden` and a clear video keeps
@@ -69,8 +72,9 @@ constexpr UINT kProbeTimeoutMs = 25000;
 //   never a hardware overlay (D-223).
 // - Edge would wait for a click in the page before playing with sound; no
 //   media keys in the page: the app's controls drive the video.
-// Passed through the environment options: the runtime ignores
-// WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS (checked on 157).
+// Passed through the environment options, for this WebView2 alone: runtime
+// 157 ignored WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS, runtime 158.0.4370.45
+// applies it to every WebView2 of the process, PlayReady's included.
 constexpr wchar_t kClearArguments[] =
     L"--autoplay-policy=no-user-gesture-required "
     L"--disable-features=HardwareMediaKeyHandling,CalculateNativeWinOcclusion "
@@ -696,14 +700,16 @@ LRESULT CALLBACK VideoWindow::WndProc(HWND window, UINT message, WPARAM wparam,
 ProtectedPlayback::ProtectedPlayback(flutter::BinaryMessenger* messenger,
                                      HWND main_window, HWND view_window)
     : messenger_(messenger), main_window_(main_window), view_window_(view_window) {
-  // Exactly as up to 0.5.9 (2026-11-27): PlayReady's WebView2 runs the way it
-  // ran when its picture showed. The browser process never shows these
-  // arguments on its command line (runtime 157); the clear copy's go through
-  // its environment options (kClearArguments).
-  ::SetEnvironmentVariableW(
-      L"WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS",
-      L"--autoplay-policy=no-user-gesture-required "
-      L"--disable-features=HardwareMediaKeyHandling");
+  // 2026-11-28: no browser argument reaches PlayReady's WebView2. Up to 0.5.12
+  // this variable held --autoplay-policy=no-user-gesture-required and
+  // --disable-features=HardwareMediaKeyHandling. Runtime 157 ignored it, so
+  // PlayReady ran without them while its picture showed; runtime 158.0.4370.45
+  // applies it, and the PlayReady picture is black with sound (owner's PC:
+  // black with the two arguments, a picture without). Removed from this
+  // process, also when inherited; the page plays without the autoplay
+  // argument. The clear copy's arguments go through its environment options
+  // (kClearArguments).
+  ::SetEnvironmentVariableW(L"WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", nullptr);
 
   drm_ = std::make_unique<flutter::MethodChannel<EncodableValue>>(
       messenger, "nova/drm", &Codec());

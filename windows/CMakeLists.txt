@@ -4,7 +4,12 @@ project(nova_mobile LANGUAGES CXX)
 
 # The name of the executable created for the application. Change this to change
 # the on-disk name of your application.
-set(BINARY_NAME "nova")
+# 2026-11-28: never "nova". Windows' list of known games holds a title whose
+# executable is nova.exe; Windows then registered the app as that game, and
+# on the owner's PC the app window lost its per-pixel alpha: the video hole
+# was opaque black, the video played behind it with sound. The same build
+# renamed NovaElearning.exe showed the picture. Also in installer/nova.iss.
+set(BINARY_NAME "NovaElearning")
 
 # Explicitly opt in to modern CMake behaviors to avoid warnings with recent
 # versions of CMake.
