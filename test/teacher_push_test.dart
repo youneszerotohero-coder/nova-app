@@ -113,7 +113,8 @@ Iterable<String> _paths(FakeBackend backend) => backend.requests.map((FakeReques
 
 /// Every endpoint a Teacher account may call (BR-T7) that this app uses.
 bool _teacherAllowed(FakeRequest r) =>
-    r.path.startsWith('/auth/') || r.path.startsWith('/me/notifications') || r.path.startsWith('/me/devices');
+    r.path.startsWith('/auth/') || r.path.startsWith('/me/notifications') || r.path.startsWith('/me/devices') ||
+    r.path == '/teacher/lives';
 
 void main() {
   group('Teacher accounts (D-143)', () {
@@ -208,7 +209,8 @@ void main() {
       expect(find.byType(ChatListScreen), findsOneWidget);
       expect(find.text('Chats'), findsOneWidget);
       expect(find.text('Alerts'), findsOneWidget);
-      // No catalogue, cart, Lessons nor Lives.
+      // No catalogue, cart, Lessons nor Student Lives; « My Lives » holds the Teacher's own studios (D-228).
+      expect(find.text('My Lives'), findsOneWidget);
       expect(find.text('Cart'), findsNothing);
       expect(find.text('My lessons'), findsNothing);
 

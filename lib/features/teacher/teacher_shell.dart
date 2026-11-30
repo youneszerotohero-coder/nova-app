@@ -10,21 +10,24 @@ import '../account/notifications_screen.dart';
 import '../messages/chat_list_screen.dart';
 import '../shell/shell_screen.dart';
 import '../shell/student_top_bar.dart';
+import 'teacher_lives_screen.dart';
 import 'teacher_settings_screen.dart';
 
-/// The Teacher space (D-143, BR-T5): the Student shell's look with three
-/// tabs — Chats, Notifications, Settings — and nothing of the Student space
-/// (no catalogue, cart, Lessons, Lives, guest mode nor device checks). Each
-/// page carries the Teacher top bar ([StudentTopBar] shows it for a
-/// Teacher); a visited tab stays alive, as in the Student shell.
+/// The Teacher space (D-143, BR-T5): the Student shell's look with four
+/// tabs — Chats, My Lives (D-228: the Teacher's open studios), Notifications,
+/// Settings — and nothing of the Student space (no catalogue, cart, Lessons,
+/// guest mode nor device checks). Each page carries the Teacher top bar
+/// ([StudentTopBar] shows it for a Teacher); a visited tab stays alive, as in
+/// the Student shell.
 class TeacherShell extends StatefulWidget {
   const TeacherShell({super.key, this.initialIndex = chats});
 
   final int initialIndex;
 
   static const int chats = 0;
-  static const int notifications = 1;
-  static const int settings = 2;
+  static const int lives = 1;
+  static const int notifications = 2;
+  static const int settings = 3;
 
   @override
   State<TeacherShell> createState() => _TeacherShellState();
@@ -49,13 +52,14 @@ class _TeacherShellState extends State<TeacherShell> {
     final AppState app = AppScope.of(context);
     final List<NovaNavItem> items = <NovaNavItem>[
       NovaNavItem(icon: Icons.forum_outlined, label: context.tr('teacher.tabChats')),
+      NovaNavItem(icon: Icons.videocam_outlined, label: context.tr('teacher.tabLives')),
       NovaNavItem(icon: Icons.notifications_none_rounded, label: context.tr('teacher.tabNotifications'), badgeCount: app.unreadCount),
       NovaNavItem(icon: Icons.settings_outlined, label: context.tr('teacher.tabSettings')),
     ];
 
     return ShellNav(
       select: _select,
-      // The Teacher space has no menu: its three tabs are everything.
+      // The Teacher space has no menu: its four tabs are everything.
       openMenu: () {},
       index: _currentIndex,
       // D-188: the bottom bar on phones, the sidebar in the PC app.
@@ -80,6 +84,7 @@ class _TeacherShellState extends State<TeacherShell> {
 
   Widget _buildTab(int index) => switch (index) {
         TeacherShell.chats => const ChatListScreen(embedded: true),
+        TeacherShell.lives => const TeacherLivesScreen(),
         // The notifications page ends above the floating bottom bar.
         TeacherShell.notifications => const _AboveBottomBar(child: NotificationsScreen()),
         _ => const TeacherSettingsScreen(),
