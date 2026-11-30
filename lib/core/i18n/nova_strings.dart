@@ -1095,6 +1095,12 @@ const Map<String, Map<String, String>> K = {
     'fr': 'Ce code n’est pas valable pour cette commande.',
     'ar': 'هذا الرمز غير صالح لهذا الطلب.',
   },
+  // D-229: a promo code reduces only its Teacher's Offers chosen for it.
+  'err.codeOtherOffer': {
+    'en': 'This promo code is for another offer.',
+    'fr': 'Ce code promo est réservé à une autre offre.',
+    'ar': 'هذا الرمز خاص بعرض آخر.',
+  },
   'err.referralDiscount': {
     'en': 'The referral discount does not apply to this order.',
     'fr': 'La remise parrainage ne s’applique pas à cette commande.',
