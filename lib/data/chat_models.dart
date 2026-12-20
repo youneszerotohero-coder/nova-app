@@ -507,19 +507,33 @@ class ChatPdfsPage {
 
 /// The signed, 5-minute URL of a message's file.
 class ChatFileLink {
-  const ChatFileLink({required this.url, required this.expiresAt, this.mime = '', this.name = ''});
+  const ChatFileLink({required this.url, required this.expiresAt, this.downloadUrl = '', this.mime = '', this.name = ''});
 
   factory ChatFileLink.fromJson(Json json) => ChatFileLink(
         url: json.str('url'),
+        downloadUrl: json.str('download_url'),
         expiresAt: json.date('expires_at') ?? DateTime.now().add(const Duration(minutes: 5)),
         mime: json.str('mime'),
         name: json.str('name'),
       );
 
   final String url;
+
+  /// D-233: the original PDF or photo served as an attachment; empty for
+  /// voice notes and photo previews.
+  final String downloadUrl;
   final DateTime expiresAt;
   final String mime;
   final String name;
+}
+
+/// D-233: a chat PDF or photo ready to be saved.
+class ChatDownload {
+  const ChatDownload({required this.bytes, required this.fileName, required this.mimeType});
+
+  final List<int> bytes;
+  final String fileName;
+  final String mimeType;
 }
 
 /// A message from someone else delivered in realtime: the app plays the

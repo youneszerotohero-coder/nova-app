@@ -621,6 +621,39 @@ void main() {
       expect(ChatStore.imageMimeOf('a.webp'), 'image/webp');
       expect(ChatStore.imageMimeOf('IMG_0001.HEIC'), isNull);
     });
+
+    test('D-233: a photo is saved from its download link as photo-<id>.jpg; a PDF already read is not fetched again', () async {
+      final FakeBackend backend = FakeBackend(<String, FakeResponse>{
+        'GET /chats/3/messages/8/file': const FakeResponse(200, <String, Object?>{
+          'data': <String, Object?>{
+            'url': 'https://nova.test/api/v1/chat-files/8?signature=a',
+            'download_url': 'https://nova.test/api/v1/chat-files/8?download=1&signature=b',
+            'expires_at': '2099-01-01T00:00:00+00:00', 'mime': 'image/jpeg', 'name': 'photo.jpg',
+          },
+        }),
+        'GET /chat-files/8?download=1&signature=b': FakeResponse(200, Uint8List.fromList(<int>[0xFF, 0xD8, 0xFF])),
+        'GET /chats/3/messages/9/file': const FakeResponse(200, <String, Object?>{
+          'data': <String, Object?>{
+            'url': 'https://nova.test/api/v1/chat-files/9?signature=c',
+            'download_url': 'https://nova.test/api/v1/chat-files/9?download=1&signature=d',
+            'expires_at': '2099-01-01T00:00:00+00:00', 'mime': 'application/pdf', 'name': 'Série 3: exos?.PDF',
+          },
+        }),
+      });
+      final ChatStore store = await started(backend);
+
+      final ChatDownload photo = await store.downloadCopy(3, 8, image: true);
+      expect(photo.fileName, 'photo-8.jpg');
+      expect(photo.mimeType, 'image/jpeg');
+      expect(photo.bytes, <int>[0xFF, 0xD8, 0xFF]);
+
+      final ChatDownload pdf = await store.downloadCopy(3, 9, image: false, bytes: <int>[1, 2, 3]);
+      expect(pdf.fileName, 'Série 3 exos.pdf');
+      expect(pdf.mimeType, 'application/pdf');
+      expect(pdf.bytes, <int>[1, 2, 3]);
+      expect(backend.requests.map((FakeRequest r) => r.path), isNot(contains('/chat-files/9')));
+      expect(ChatStore.chatPdfFileName(''), 'document.pdf');
+    });
   });
 
   group('chat screens', () {
@@ -1028,6 +1061,8 @@ void main() {
       final InteractiveViewer viewer = tester.widget<InteractiveViewer>(find.byType(InteractiveViewer));
       expect(viewer.maxScale, greaterThan(1));
       expect(find.text('Le tableau'), findsOneWidget);
+      // D-233: the original photo can be saved.
+      expect(find.byTooltip('Download'), findsOneWidget);
       await tester.tap(find.byTooltip('Close'));
       await tester.pumpAndSettle();
       expect(find.byType(ChatImageViewer), findsNothing);

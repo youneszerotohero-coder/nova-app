@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import '../../core/i18n/nova_strings.dart';
 import '../../core/theme/nova_typography.dart';
 import '../../data/chat_store.dart';
+import 'chat_download.dart';
 import 'chat_format.dart';
 
 /// D-156 chat photos: their pictures and the full-screen viewer.
@@ -62,7 +63,7 @@ Size chatImageBox(ChatAttachment? attachment, double maxWidth) {
 /// Opens a sent photo full screen: black, pinch or double-tap to zoom,
 /// the preview shown at once while the full copy loads. The app's capture
 /// protection (FLAG_SECURE, the iOS CaptureShield) covers it like every
-/// route.
+/// route. D-233: the download button saves the original photo.
 Route<void> chatImageRoute(ChatStore chat, ChatMessage message) => PageRouteBuilder<void>(
       transitionDuration: const Duration(milliseconds: 240),
       reverseTransitionDuration: const Duration(milliseconds: 200),
@@ -84,6 +85,13 @@ class ChatImageViewer extends StatefulWidget {
 class _ChatImageViewerState extends State<ChatImageViewer> {
   final TransformationController _zoom = TransformationController();
   Offset _tap = Offset.zero;
+  bool _saving = false;
+
+  Future<void> _save(BuildContext button) async {
+    setState(() => _saving = true);
+    await saveChatFile(context, widget.chat, roomId: widget.message.roomId, messageId: widget.message.id, image: true, button: button);
+    if (mounted) setState(() => _saving = false);
+  }
 
   @override
   void dispose() {
@@ -195,6 +203,23 @@ class _ChatImageViewerState extends State<ChatImageViewer> {
                   onPressed: () => Navigator.of(context).maybePop(),
                   icon: const Icon(Icons.close_rounded, color: Colors.white),
                   tooltip: context.tr('chat.close'),
+                ),
+              ),
+            ),
+            PositionedDirectional(
+              top: safe.top + 8,
+              end: 8,
+              child: Material(
+                color: Colors.black.withValues(alpha: 0.45),
+                shape: const CircleBorder(),
+                child: Builder(
+                  builder: (BuildContext button) => IconButton(
+                    onPressed: _saving ? null : () => _save(button),
+                    icon: _saving
+                        ? const SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                        : const Icon(Icons.download_rounded, color: Colors.white),
+                    tooltip: context.tr('chat.download'),
+                  ),
                 ),
               ),
             ),

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../core/api/api_error_text.dart';
 import '../../core/api/api_exception.dart';
 import '../../core/desktop/desktop_layout.dart';
+import '../../core/files/file_saver.dart';
 import '../../core/i18n/nova_strings.dart';
 import '../../core/state/app_state.dart';
 import '../../core/theme/nova_colors.dart';
@@ -20,7 +21,6 @@ import '../../data/models.dart';
 import '../../data/playback_models.dart';
 import '../player/lesson_player.dart';
 import '../shell/student_top_bar.dart';
-import 'lesson_pdf_saver.dart';
 import 'lesson_pdf_screen.dart';
 import 'quiz_runner.dart';
 
@@ -194,7 +194,7 @@ class _LessonScreenState extends State<LessonScreen> {
     try {
       final LessonPdfDownload download = await app.learning.downloadLessonPdf(lesson, pdf);
       _setDownloadsLeft(lesson.id, pdf.id, download.remaining ?? ((pdf.downloadsRemaining ?? 1) - 1).clamp(0, pdf.downloadLimit));
-      final String? savedPath = await LessonPdfSaver.factory().save(download.fileName, download.bytes, origin: origin);
+      final String? savedPath = await FileSaver.factory().save(download.fileName, download.bytes, origin: origin);
       if (savedPath != null && mounted) {
         novaToast(context, context.trf('lesson.pdfSavedInDownloads', <String, String>{'name': download.fileName}), icon: Icons.download_done_rounded);
       }

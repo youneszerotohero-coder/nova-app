@@ -2015,6 +2015,17 @@ const Map<String, Map<String, String>> K = {
   'chat.photoFailed': {'en': 'The photo did not load. Tap to retry.', 'fr': 'La photo ne s’est pas chargée. Touche pour réessayer.', 'ar': 'الصورة ما تحمّلتش. اضغط باش تعاود.'},
   'chat.openPhoto': {'en': 'Open the photo', 'fr': 'Ouvrir la photo', 'ar': 'حلّ الصورة'},
   'chat.close': {'en': 'Close', 'fr': 'Fermer', 'ar': 'سكّر'},
+  'chat.download': {'en': 'Download', 'fr': 'Télécharger', 'ar': 'حمّل'},
+  'chat.downloadFailed': {
+    'en': 'The file could not be saved on this phone.',
+    'fr': 'Le fichier n’a pas pu être enregistré sur ce téléphone.',
+    'ar': 'ما قدرناش نسجّلو الملف في هاد التيليفون.',
+  },
+  'chat.downloadFailedPc': {
+    'en': 'The file could not be saved on this PC.',
+    'fr': 'Le fichier n’a pas pu être enregistré sur ce PC.',
+    'ar': 'ما قدرناش نسجّلو الملف في هاد الـPC.',
+  },
   'chat.pin': {'en': 'Pin', 'fr': 'Épingler', 'ar': 'ثبّت'},
   'chat.unpin': {'en': 'Unpin', 'fr': 'Désépingler', 'ar': 'نحّي التثبيت'},
   'chat.pinnedDone': {'en': 'Message pinned', 'fr': 'Message épinglé', 'ar': 'الرسالة تثبّتت'},

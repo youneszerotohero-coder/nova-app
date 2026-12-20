@@ -808,10 +808,36 @@ class ChatStore extends ChangeNotifier {
     return _api!.getBytes(link.url);
   }
 
-  /// A chat PDF's bytes, kept in memory only (never written to disk).
+  /// A chat PDF's bytes for the viewer, kept in memory (D-233: saved only
+  /// through [downloadCopy]).
   Future<List<int>> pdfBytes(int roomId, int messageId) async {
     final ChatFileLink link = await fileLink(roomId, messageId);
     return _api!.getBytes(link.url);
+  }
+
+  /// D-233: the original PDF or full photo to save, under a name safe on
+  /// the phone and the PC (photos are all `photo.jpg` on the server, so
+  /// each copy carries its message id). [bytes] already in memory (the PDF
+  /// viewer's) are not downloaded again.
+  Future<ChatDownload> downloadCopy(int roomId, int messageId, {required bool image, List<int>? bytes}) async {
+    final ChatFileLink link = await fileLink(roomId, messageId);
+    final List<int> data = bytes ?? await _api!.getBytes(link.downloadUrl.isNotEmpty ? link.downloadUrl : link.url);
+    return ChatDownload(
+      bytes: data,
+      fileName: image ? 'photo-$messageId.jpg' : chatPdfFileName(link.name),
+      mimeType: image ? 'image/jpeg' : 'application/pdf',
+    );
+  }
+
+  /// A PDF's name without characters Windows and phones refuse, ending in
+  /// `.pdf`.
+  @visibleForTesting
+  static String chatPdfFileName(String name) {
+    String clean = name.replaceAll(RegExp(r'[\\/:*?"<>|\x00-\x1F]+'), ' ').replaceAll(RegExp(r'\s+'), ' ').trim();
+    if (clean.toLowerCase().endsWith('.pdf')) clean = clean.substring(0, clean.length - 4).trim();
+    if (clean.isEmpty) clean = 'document';
+    if (clean.length > 120) clean = clean.substring(0, 120).trim();
+    return '$clean.pdf';
   }
 
   /// Who read a message, with when: pages of 50 (latest readers first) and
