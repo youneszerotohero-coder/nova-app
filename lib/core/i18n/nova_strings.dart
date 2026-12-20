@@ -1095,6 +1095,12 @@ const Map<String, Map<String, String>> K = {
     'fr': 'Ce code n’est pas valable pour cette commande.',
     'ar': 'هذا الرمز غير صالح لهذا الطلب.',
   },
+  // D-229: a promo code reduces only its Teacher's Offers chosen for it.
+  'err.codeOtherOffer': {
+    'en': 'This promo code is for another offer.',
+    'fr': 'Ce code promo est réservé à une autre offre.',
+    'ar': 'هذا الرمز خاص بعرض آخر.',
+  },
   'err.referralDiscount': {
     'en': 'The referral discount does not apply to this order.',
     'fr': 'La remise parrainage ne s’applique pas à cette commande.',
@@ -2009,6 +2015,17 @@ const Map<String, Map<String, String>> K = {
   'chat.photoFailed': {'en': 'The photo did not load. Tap to retry.', 'fr': 'La photo ne s’est pas chargée. Touche pour réessayer.', 'ar': 'الصورة ما تحمّلتش. اضغط باش تعاود.'},
   'chat.openPhoto': {'en': 'Open the photo', 'fr': 'Ouvrir la photo', 'ar': 'حلّ الصورة'},
   'chat.close': {'en': 'Close', 'fr': 'Fermer', 'ar': 'سكّر'},
+  'chat.download': {'en': 'Download', 'fr': 'Télécharger', 'ar': 'حمّل'},
+  'chat.downloadFailed': {
+    'en': 'The file could not be saved on this phone.',
+    'fr': 'Le fichier n’a pas pu être enregistré sur ce téléphone.',
+    'ar': 'ما قدرناش نسجّلو الملف في هاد التيليفون.',
+  },
+  'chat.downloadFailedPc': {
+    'en': 'The file could not be saved on this PC.',
+    'fr': 'Le fichier n’a pas pu être enregistré sur ce PC.',
+    'ar': 'ما قدرناش نسجّلو الملف في هاد الـPC.',
+  },
   'chat.pin': {'en': 'Pin', 'fr': 'Épingler', 'ar': 'ثبّت'},
   'chat.unpin': {'en': 'Unpin', 'fr': 'Désépingler', 'ar': 'نحّي التثبيت'},
   'chat.pinnedDone': {'en': 'Message pinned', 'fr': 'Message épinglé', 'ar': 'الرسالة تثبّتت'},
@@ -2025,6 +2042,33 @@ const Map<String, Map<String, String>> K = {
   'teacher.tabChats': {'en': 'Chats', 'fr': 'Discussions', 'ar': 'المحادثات'},
   'teacher.tabNotifications': {'en': 'Alerts', 'fr': 'Alertes', 'ar': 'الإشعارات'},
   'teacher.tabSettings': {'en': 'Settings', 'fr': 'Réglages', 'ar': 'الإعدادات'},
+  // D-228 « My Lives » of the Teacher space
+  'teacher.tabLives': {'en': 'My Lives', 'fr': 'Mes Lives', 'ar': 'حصصي المباشرة'},
+  'teacher.livesTitle': {'en': 'My Lives', 'fr': 'Mes Lives', 'ar': 'حصصي المباشرة'},
+  'teacher.livesLead': {
+    'en': 'The studio of each of your Lives opens one hour before it starts, until it ends.',
+    'fr': 'Le studio de chacun de vos Lives s’ouvre une heure avant le début, jusqu’à la fin.',
+    'ar': 'يُفتح استوديو كل حصة مباشرة قبل بدايتها بساعة، إلى غاية نهايتها.',
+  },
+  'teacher.livesOpen': {'en': 'Open the studio', 'fr': 'Ouvrir le studio', 'ar': 'افتح الاستوديو'},
+  'teacher.livesOnAir': {'en': 'Live now', 'fr': 'En direct', 'ar': 'مباشر الآن'},
+  'teacher.livesMinutes': {'en': '{n} min', 'fr': '{n} min', 'ar': '{n} د'},
+  'teacher.livesNone': {
+    'en': 'No Live opens in the coming hour.',
+    'fr': 'Aucun Live ne s’ouvre dans l’heure qui vient.',
+    'ar': 'لا توجد حصة مباشرة تُفتح خلال الساعة القادمة.',
+  },
+  'teacher.livesDisabled': {
+    'en': 'The home studio is not enabled for your account. Ask the administration.',
+    'fr': 'Le studio à domicile n’est pas activé pour votre compte. Demandez-le à l’administration.',
+    'ar': 'الاستوديو من المنزل غير مفعّل لحسابك. اطلبه من الإدارة.',
+  },
+  'teacher.livesBrowserHint': {
+    'en': 'The studio opens in the browser: sign in there with your Teacher account and hold the phone in landscape.',
+    'fr': 'Le studio s’ouvre dans le navigateur : connectez-vous avec votre compte professeur et tenez le téléphone à l’horizontale.',
+    'ar': 'يُفتح الاستوديو في المتصفح: سجّل الدخول بحساب الأستاذ وأمسك الهاتف أفقيًا.',
+  },
+  'teacher.livesRetry': {'en': 'Retry', 'fr': 'Réessayer', 'ar': 'أعد المحاولة'},
   'teacher.role': {'en': 'Teacher', 'fr': 'Professeur', 'ar': 'أستاذ'},
   'teacher.space': {'en': 'Teacher space', 'fr': 'Espace professeur', 'ar': 'فضاء الأستاذ'},
   'teacher.settingsLead': {

@@ -54,6 +54,10 @@ class AccountStore extends ChangeNotifier {
   int get pointsEarned => _earned;
   Json get referral => _referral;
 
+  /// D-228: the Teacher's own Lives whose home studio is open (`GET /teacher/lives`, D-206), as the API answers
+  /// (`home_studio_enabled`, `data`); an empty answer without a network (fixtures).
+  Future<Json> teacherLives() async => await _api?.get('/teacher/lives') ?? <String, dynamic>{};
+
   Future<void> load() async {
     final NovaApi? api = _api;
     if (api == null) return;

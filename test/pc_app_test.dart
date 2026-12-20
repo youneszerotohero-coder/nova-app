@@ -192,6 +192,10 @@ void main() {
       for (final (String? level, DrmSupport support) in <(String?, DrmSupport)>[
         ('SL3000', DrmSupport.hardware),
         ('SL2000', DrmSupport.software),
+        // 2026-11-27: no answer in time plays PlayReady SL2000, never the clear copy.
+        ('unknown', DrmSupport.software),
+        ('none', DrmSupport.none),
+        ('error', DrmSupport.none),
         (null, DrmSupport.none),
       ]) {
         messenger.setMockMethodCallHandler(drm, (MethodCall call) async {
@@ -200,6 +204,18 @@ void main() {
         });
         expect(await detectDrmSupport(), support);
       }
+    });
+
+    test('a clear picture with no frame presented is a black picture; PlayReady draws past the page', () {
+      final PictureCheck none = PictureCheck.fromEvent(<String, Object?>{
+        'event': 'picture', 'presented': 0, 'decoded': 250, 'dropped': 0, 'hiddenMs': 10000, 'playedMs': 10000, 'visible': false,
+      });
+      expect(none.blackClearPicture(clear: true), isTrue);
+      expect(none.blackClearPicture(clear: false), isFalse);
+      expect(none.visible, isFalse);
+      final PictureCheck shown = PictureCheck.fromEvent(<String, Object?>{'event': 'picture', 'presented': 240, 'visible': true});
+      expect(shown.blackClearPicture(clear: true), isFalse);
+      expect(shown.decoded, -1);
     });
 
     test('the authorization carries the PlayReady licence and the hardware switch', () {
@@ -373,6 +389,7 @@ void main() {
 
       final FakeBackend backend = FakeBackend(<String, FakeResponse>{
         'POST /lessons/0/playback': FakeResponse(200, <String, Object?>{'data': _pcAuthorization(hardware: hardware)}),
+        'POST /playback-diagnostics': const FakeResponse(204),
       });
       final AppState app = installFixtureApp(learning: LearningStore(fakeApi(backend)));
       app.setLang(NovaLang.en);
@@ -436,6 +453,54 @@ void main() {
       players.emit(<String, Object?>{'event': 'firstFrame'});
       await tester.pump(const Duration(milliseconds: 100));
       expect(find.textContaining('hardware protection'), findsNothing);
+      await leave(tester);
+    }));
+
+    testWidgets('a probe without an answer in time plays software PlayReady, not the clear copy (2026-11-27)',
+        (tester) => asPcApp(() async {
+      final FakeBackend backend = await pumpLesson(tester, level: 'unknown');
+      await tester.tap(find.text('Play'));
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pump(const Duration(milliseconds: 100));
+
+      expect(backend.requests.where((FakeRequest r) => r.path.endsWith('/playback')).single.data, isNull);
+      expect(players.created.single['clear'], isFalse);
+      expect(players.created.single['keySystem'], playReadyKeySystem);
+      expect(players.created.single['robustness'], '2000');
+      final FakeRequest trace = backend.requests.singleWhere((FakeRequest r) => r.path == '/playback-diagnostics');
+      expect(trace.data, containsPair('event', 'software_fallback'));
+      expect(trace.data, containsPair('reason', 'probe_timeout'));
+      expect(trace.data, containsPair('category', 'probe_unknown'));
+      expect(trace.data, containsPair('probe_ms', isA<int>()));
+      expect(trace.data, containsPair('delivery', 'protected'));
+      await leave(tester);
+    }));
+
+    testWidgets('the page\'s picture check after 10 s goes to the playback diagnostics (2026-11-27)',
+        (tester) => asPcApp(() async {
+      final FakeBackend backend = await pumpLesson(tester, level: 'SL2000');
+      await tester.tap(find.text('Play'));
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(backend.requests.where((FakeRequest r) => r.path == '/playback-diagnostics'), isEmpty);
+
+      players.emit(<String, Object?>{'event': 'firstFrame'});
+      players.emit(<String, Object?>{
+        'event': 'picture', 'presented': 0, 'decoded': 250, 'dropped': 3, 'hiddenMs': 0, 'playedMs': 10000, 'visible': true,
+      });
+      await tester.pump(const Duration(milliseconds: 100));
+      final FakeRequest trace = backend.requests.singleWhere((FakeRequest r) => r.path == '/playback-diagnostics');
+      // PlayReady frames never reach the page: none presented is not a black picture.
+      expect(trace.data, containsPair('event', 'drm_played_10s'));
+      expect(trace.data, containsPair('reason', 'page_visible'));
+      expect(trace.data, containsPair('category', 'picture'));
+      expect(trace.data, containsPair('phase', 'not_presented'));
+      expect(trace.data, containsPair('frames_decoded', 250));
+      expect(trace.data, containsPair('frames_dropped', 3));
+      expect(trace.data, containsPair('played_ms', 10000));
+      expect(trace.data, containsPair('waited_ms', 0));
+      expect(trace.data, containsPair('drm', 'playready'));
+      expect(trace.data, containsPair('delivery', 'protected'));
       await leave(tester);
     }));
 

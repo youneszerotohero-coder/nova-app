@@ -304,6 +304,49 @@ class _LessonPlayerState extends State<LessonPlayer> with WidgetsBindingObserver
     return true;
   }
 
+  /// PC app (2026-11-27): a probe without an answer in time plays SL2000
+  /// (`software_fallback`); one that found no PlayReady, or whose WebView2
+  /// failed, asks for the clear copy (`clear_fallback`).
+  void _traceWindowsProbe() {
+    final String? answer = WindowsProbe.answer;
+    if (answer == null || answer == 'SL3000' || answer == 'SL2000') return;
+    final bool clear = answer != 'unknown';
+    reportPlaybackDiagnostic(
+      _diagnosticsApi,
+      content: _content,
+      contentId: _contentId,
+      event: clear ? 'clear_fallback' : 'software_fallback',
+      reason: clear ? 'no_drm' : 'probe_timeout',
+      category: 'probe_$answer',
+      phase: 'capability',
+      probeMs: WindowsProbe.waitedMs,
+      drm: !clear,
+      neutral: _neutral,
+      clear: clear,
+    );
+  }
+
+  /// PC app (2026-11-27): what the player page drew after 10 s of playback;
+  /// `waited_ms` is the time the page was hidden.
+  void _tracePicture(PictureCheck check, {required bool clear}) {
+    reportPlaybackDiagnostic(
+      _diagnosticsApi,
+      content: _content,
+      contentId: _contentId,
+      event: check.blackClearPicture(clear: clear) ? 'drm_no_picture' : 'drm_played_10s',
+      reason: check.visible ? 'page_visible' : 'page_hidden',
+      category: 'picture',
+      phase: check.presented > 0 ? 'presented' : 'not_presented',
+      waitedMs: check.hiddenMs >= 0 ? check.hiddenMs : null,
+      playedMs: check.playedMs,
+      framesDecoded: check.decoded,
+      framesDropped: check.dropped,
+      drm: !clear,
+      neutral: _neutral,
+      clear: clear,
+    );
+  }
+
   void _traceAutoResume(String reason, {String? category, String? phase, int? code, int? httpStatus, int? waitedMs}) {
     final PlaybackAuthorization? auth = _auth;
     reportPlaybackDiagnostic(
@@ -344,6 +387,7 @@ class _LessonPlayerState extends State<LessonPlayer> with WidgetsBindingObserver
 
     final DrmSupport support = await detectDrmSupport();
     if (!mounted) return;
+    if (isWindowsApp) _traceWindowsProbe();
     // A device with no usable DRM (Android without Widevine) asks for the
     // clear copy straight away; mode A refuses it and the device verdict
     // stands.
@@ -430,6 +474,7 @@ class _LessonPlayerState extends State<LessonPlayer> with WidgetsBindingObserver
     );
     final ProtectedVideoController video = ProtectedVideoController()..addListener(_onVideo);
     if (widget.fullscreen) unawaited(video.setFill(true));
+    if (isWindowsApp) video.onPictureCheck = (PictureCheck check) => _tracePicture(check, clear: auth.clear);
     if (reconnect) _resumedFrom = Duration(seconds: start);
     setState(() {
       _auth = auth;

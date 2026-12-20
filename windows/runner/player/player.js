@@ -37,6 +37,8 @@
   // jump to the edge when more than this far behind, at most every 30 s.
   const LIVE_SEEK_CATCHUP_SECONDS = 6;
   const LIVE_EDGE_JUMP_MIN_INTERVAL_MS = 30000;
+  // The position tick.
+  const TICK_MS = 500;
 
   const video = document.getElementById('video');
   let player = null;
@@ -51,6 +53,12 @@
   let startWatch = 0;
   let lastEdgeJump = 0;
   let released = false;
+  // Picture check (2026-11-27, below).
+  const PICTURE_CHECK_MS = 10000;
+  let presented = 0;
+  let hiddenMs = 0;
+  let playedMs = 0;
+  let pictureChecked = false;
 
   // Capability ---------------------------------------------------------
 
@@ -73,10 +81,20 @@
     }
   }
 
+  // Hardware (SL3000) first, as up to 0.5.9, then software (SL2000).
+  // 2026-11-27: the hardware check gets HARDWARE_PROBE_MS at most: one that
+  // did not answer left the app without a level, and the video went to the
+  // clear copy.
+  const HARDWARE_PROBE_MS = 6000;
+
   async function probe() {
     let level = 'none';
     if (navigator.requestMediaKeySystemAccess) {
-      if (await granted(PLAYREADY_HARDWARE, '3000')) level = '3000';
+      const hardware = await Promise.race([
+        granted(PLAYREADY_HARDWARE, '3000'),
+        new Promise((resolve) => { setTimeout(() => resolve(false), HARDWARE_PROBE_MS); }),
+      ]);
+      if (hardware) level = '3000';
       else if (await granted(PLAYREADY, '2000')) level = '2000';
     }
     send('probe:' + level);
@@ -120,6 +138,10 @@
     clearTimeout(startWatch);
     firstFrame = false;
     licenseStatus = 0;
+    presented = 0;
+    hiddenMs = 0;
+    playedMs = 0;
+    pictureChecked = false;
     if (player) {
       try { await player.destroy(); } catch (error) { /* replaced below */ }
     }
@@ -169,7 +191,7 @@
     if (!shaka.Player.isBrowserSupported()) {
       return emit({ event: 'error', category: 'capability', kind: 'other', code: 0, licenseStatus: 0, message: 'UNSUPPORTED' });
     }
-    ticker = setInterval(tick, 500);
+    ticker = setInterval(tick, TICK_MS);
     start(p).catch(onError);
   }
 
@@ -257,6 +279,11 @@
 
   function tick() {
     if (released || !player) return;
+    if (!video.paused && video.readyState >= 3) {
+      playedMs += TICK_MS;
+      if (document.visibilityState === 'hidden') hiddenMs += TICK_MS;
+      if (firstFrame && !pictureChecked && playedMs >= PICTURE_CHECK_MS) checkPicture();
+    }
     const live = params !== null && params.live === true;
     const position = video.currentTime || 0;
     let offset = -1;
@@ -293,7 +320,40 @@
     emit({ event: 'playing', value: false });
     emit({ event: 'state', state: 'ended' });
   });
-  if (video.requestVideoFrameCallback) video.requestVideoFrameCallback(() => markFirstFrame());
+  if (video.requestVideoFrameCallback) video.requestVideoFrameCallback(firstVideoFrame);
+
+  // Picture check (2026-11-27) ------------------------------------------
+
+  // Once a video has played PICTURE_CHECK_MS, the page tells the app what it
+  // drew: frames presented on the page (none for a page Chromium takes for
+  // hidden), frames decoded and dropped, and the time the page was hidden.
+  // The app adds it to its playback diagnostics, so the clear copy's black
+  // picture (sound, no picture) is measured on the Students' own PCs. Frames
+  // are counted for the clear copy only: PlayReady keeps 0.5.9's single
+  // first-frame callback (its frames go through Media Foundation).
+  function firstVideoFrame() {
+    markFirstFrame();
+    if (params !== null && params.clear) countFrame();
+  }
+
+  function countFrame() {
+    presented += 1;
+    video.requestVideoFrameCallback(countFrame);
+  }
+
+  function checkPicture() {
+    pictureChecked = true;
+    const quality = video.getVideoPlaybackQuality ? video.getVideoPlaybackQuality() : null;
+    emit({
+      event: 'picture',
+      presented,
+      decoded: quality ? quality.totalVideoFrames : -1,
+      dropped: quality ? quality.droppedVideoFrames : -1,
+      hiddenMs,
+      playedMs,
+      visible: document.visibilityState === 'visible',
+    });
+  }
 
   // Same failure categories as the Android player and the website
   // (protected-playback.ts): capability, drm_init, license, expired,
@@ -369,7 +429,9 @@
       case 'setVolume': video.volume = Math.min(1, Math.max(0, Number(args.volume))); break;
       case 'setQuality': setQuality(Number(args.height) || 0); break;
       // Owner 2026-11-21: in full screen the picture fills the window (cropped, never stretched).
-      case 'setFill': video.style.objectFit = args.on === true ? 'cover' : 'contain'; break;
+      // The clear copy only (2026-11-27): Media Foundation keeps drawing a PlayReady picture
+      // where it started (D-193), so PlayReady stays whole, as up to 0.5.7.
+      case 'setFill': video.style.objectFit = args.on === true && params !== null && params.clear ? 'cover' : 'contain'; break;
       // A renewed Live entitlement: future licence requests only.
       case 'renewToken': token = typeof args.token === 'string' ? args.token : token; break;
       // The app saw no picture on hardware PlayReady (2026-11-19, D-212):

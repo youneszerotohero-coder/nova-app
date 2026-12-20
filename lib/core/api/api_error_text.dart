@@ -60,6 +60,7 @@ String apiErrorText(BuildContext context, Object error) {
     'OFFER_NOT_AVAILABLE' => 'err.unavailable',
     'PROMO_CODE_INVALID' || 'DISCOUNT_CODE_INVALID' || 'DISCOUNT_CODE_AMBIGUOUS' =>
       'err.codeInvalid',
+    'PROMO_CODE_OTHER_OFFER' => 'err.codeOtherOffer',
     'REFERRAL_DISCOUNT_UNAVAILABLE' || 'REFERRAL_MINIMUM_NOT_MET' => 'err.referralDiscount',
     'POINT_BALANCE_EXCEEDED' || 'POINTS_REDEMPTION_UNAVAILABLE' => 'err.points',
     'NO_ACTIVE_ACADEMIC_YEAR' => 'err.noYear',

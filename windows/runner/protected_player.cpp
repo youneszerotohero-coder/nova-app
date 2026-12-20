@@ -11,6 +11,10 @@
 #include <set>
 #include <utility>
 
+#pragma warning(push, 0)
+#include <WebView2EnvironmentOptions.h>
+#pragma warning(pop)
+
 #include "capture_exclusion.h"
 #include "json_writer.h"
 
@@ -45,9 +49,41 @@ constexpr UINT_PTR kProbeTimer = 2;
 // A released video window lives on until the Flutter page has repainted
 // without its hole (a few frames), so the hole never shows the desktop.
 constexpr UINT kCloseDelayMs = 250;
-// A first WebView2 start on a slow PC can take seconds; past this the
-// level is unknown for now and asked again next time.
+// A first WebView2 start on a slow PC can take seconds; past this the level
+// is "unknown" and asked again next time. The app then plays PlayReady SL2000,
+// which every Windows 10/11 PC has: a slow probe sent the video to the clear
+// copy, black on PCs with a graphics card (2026-11-26/27).
 constexpr UINT kProbeTimeoutMs = 25000;
+
+// The clear copy's WebView2 only (D-223: its own folder and browser process).
+// PlayReady's WebView2 takes no argument at all (2026-11-28): with browser
+// arguments its page stays visible and decodes frames, and the PlayReady
+// picture is black with sound. Seen on the owner's PC with 0.5.11's arguments
+// (2026-11-27) and, on runtime 158.0.4370.45, with the two arguments of
+// WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS that every version up to 0.5.12 set:
+// the same PlayReady stream in the same window arrangement shows without them.
+// - No occlusion (2026-11-26): the video window sits behind the app window,
+//   which Chromium takes for an opaque window covering it (it cannot see the
+//   transparent hole). The page then turns `hidden` and a clear video keeps
+//   its sound without its picture; its timers slow down too.
+// - Drawn by the processor (--disable-gpu, 2026-11-27): the clear picture
+//   stayed black on a PC with a graphics card (MSI laptop, 0.5.9+31); the
+//   GitHub runner, which has none, presents it. Decoded by the processor and
+//   never a hardware overlay (D-223).
+// - Edge would wait for a click in the page before playing with sound; no
+//   media keys in the page: the app's controls drive the video.
+// Passed through the environment options, for this WebView2 alone: runtime
+// 157 ignored WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS, runtime 158.0.4370.45
+// applies it to every WebView2 of the process, PlayReady's included.
+constexpr wchar_t kClearArguments[] =
+    L"--autoplay-policy=no-user-gesture-required "
+    L"--disable-features=HardwareMediaKeyHandling,CalculateNativeWinOcclusion "
+    L"--disable-backgrounding-occluded-windows "
+    L"--disable-renderer-backgrounding "
+    L"--disable-background-timer-throttling "
+    L"--disable-gpu "
+    L"--disable-direct-composition-video-overlays "
+    L"--disable-accelerated-video-decode";
 
 const flutter::StandardMethodCodec& Codec() {
   return flutter::StandardMethodCodec::GetInstance();
@@ -113,13 +149,14 @@ const wchar_t* PlayerFileType(const std::wstring& name) {
   return nullptr;
 }
 
-std::wstring UserDataFolder() {
+std::wstring UserDataFolder(bool clear) {
   PWSTR local = nullptr;
   std::wstring folder;
   if (SUCCEEDED(::SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr,
                                        &local)) &&
       local != nullptr) {
-    folder = std::wstring(local) + L"\\NOVA\\WebView2";
+    folder = std::wstring(local) +
+             (clear ? L"\\NOVA\\WebView2Clear" : L"\\NOVA\\WebView2");
   }
   if (local != nullptr) {
     ::CoTaskMemFree(local);
@@ -436,7 +473,7 @@ void VideoWindow::OnWebMessage(const std::wstring& message) {
     const std::wstring level = message.substr(6);
     owner_->ProbeFinished(level == L"3000"   ? "SL3000"
                           : level == L"2000" ? "SL2000"
-                                             : "",
+                                             : "none",
                           true);
     return;
   }
@@ -521,7 +558,8 @@ void VideoWindow::Emit(const std::string& json) {
 
 void VideoWindow::Fail(const char* category, const char* message) {
   if (probe_) {
-    owner_->ProbeFinished("", true);
+    // WebView2 failed, which says nothing of PlayReady: asked again next time.
+    owner_->ProbeFinished("error", false);
     return;
   }
   Emit(std::string("{\"event\":\"error\",\"category\":\"") + category +
@@ -647,7 +685,7 @@ LRESULT CALLBACK VideoWindow::WndProc(HWND window, UINT message, WPARAM wparam,
       }
       if (wparam == kProbeTimer) {
         ::KillTimer(window, kProbeTimer);
-        self->owner_->ProbeFinished("", false);
+        self->owner_->ProbeFinished("unknown", false);
         return 0;
       }
       break;
@@ -662,13 +700,16 @@ LRESULT CALLBACK VideoWindow::WndProc(HWND window, UINT message, WPARAM wparam,
 ProtectedPlayback::ProtectedPlayback(flutter::BinaryMessenger* messenger,
                                      HWND main_window, HWND view_window)
     : messenger_(messenger), main_window_(main_window), view_window_(view_window) {
-  // Edge would wait for a click in the page before playing with sound; the
-  // click is on the app's own play button. No media keys in the page: the
-  // app's controls drive the video.
-  ::SetEnvironmentVariableW(
-      L"WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS",
-      L"--autoplay-policy=no-user-gesture-required "
-      L"--disable-features=HardwareMediaKeyHandling");
+  // 2026-11-28: no browser argument reaches PlayReady's WebView2. Up to 0.5.12
+  // this variable held --autoplay-policy=no-user-gesture-required and
+  // --disable-features=HardwareMediaKeyHandling. Runtime 157 ignored it, so
+  // PlayReady ran without them while its picture showed; runtime 158.0.4370.45
+  // applies it, and the PlayReady picture is black with sound (owner's PC:
+  // black with the two arguments, a picture without). Removed from this
+  // process, also when inherited; the page plays without the autoplay
+  // argument. The clear copy's arguments go through its environment options
+  // (kClearArguments).
+  ::SetEnvironmentVariableW(L"WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", nullptr);
 
   drm_ = std::make_unique<flutter::MethodChannel<EncodableValue>>(
       messenger, "nova/drm", &Codec());
@@ -741,48 +782,69 @@ std::wstring ProtectedPlayback::PlayerFolder() {
   return folder + L"\\data\\nova_player";
 }
 
-void ProtectedPlayback::WithEnvironment(Environment ready) {
-  if (environment_ != nullptr) {
-    ready(environment_.Get(), S_OK);
+void ProtectedPlayback::WithEnvironment(bool clear, Environment ready) {
+  Runtime& runtime = clear ? clear_runtime_ : protected_runtime_;
+  if (runtime.environment != nullptr) {
+    ready(runtime.environment.Get(), S_OK);
     return;
   }
-  if (FAILED(environment_error_)) {
-    ready(nullptr, environment_error_);
+  runtime.waiters.push_back(std::move(ready));
+  if (runtime.waiters.size() > 1) {
     return;
   }
-  environment_waiters_.push_back(std::move(ready));
-  if (environment_waiters_.size() > 1) {
-    return;
+  StartEnvironment(clear, false);
+}
+
+// 2026-11-27: a failed start is no longer kept for the app's run (every later
+// video and probe failed at once, and a failed probe sent the PC to the clear
+// copy). It is tried again at once in a folder of this process alone (another
+// NOVA's browser process may still hold the folder with other arguments, or
+// the folder is damaged), and a second failure is only told to the waiters:
+// the next video starts again.
+void ProtectedPlayback::StartEnvironment(bool clear, bool spare) {
+  // PlayReady: no options at all, exactly as up to 0.5.9.
+  ComPtr<CoreWebView2EnvironmentOptions> options;
+  if (clear) {
+    options = Microsoft::WRL::Make<CoreWebView2EnvironmentOptions>();
+    if (options != nullptr) {
+      options->put_AdditionalBrowserArguments(kClearArguments);
+    }
   }
-  const auto flush = [this]() {
-    std::vector<Environment> waiters = std::move(environment_waiters_);
-    environment_waiters_.clear();
+  std::wstring folder = UserDataFolder(clear);
+  if (spare && !folder.empty()) {
+    folder += L"." + std::to_wstring(::GetCurrentProcessId());
+  }
+  std::weak_ptr<int> life = life_;
+  const auto finish = [this, clear, spare](HRESULT result,
+                                           ICoreWebView2Environment* environment) {
+    Runtime& runtime = clear ? clear_runtime_ : protected_runtime_;
+    if (SUCCEEDED(result) && environment != nullptr) {
+      runtime.environment = environment;
+    } else if (!spare) {
+      StartEnvironment(clear, true);
+      return;
+    }
+    const HRESULT error =
+        runtime.environment != nullptr ? S_OK : (FAILED(result) ? result : E_FAIL);
+    std::vector<Environment> waiters = std::move(runtime.waiters);
+    runtime.waiters.clear();
     for (Environment& waiter : waiters) {
-      waiter(environment_.Get(), environment_error_);
+      waiter(runtime.environment.Get(), error);
     }
   };
-  const std::wstring folder = UserDataFolder();
-  std::weak_ptr<int> life = life_;
   const HRESULT started = ::CreateCoreWebView2EnvironmentWithOptions(
-      nullptr, folder.empty() ? nullptr : folder.c_str(), nullptr,
+      nullptr, folder.empty() ? nullptr : folder.c_str(), options.Get(),
       Callback<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler>(
-          [this, life, flush](HRESULT result,
-                              ICoreWebView2Environment* environment) -> HRESULT {
-            if (life.expired()) {
-              return S_OK;
+          [life, finish](HRESULT result,
+                         ICoreWebView2Environment* environment) -> HRESULT {
+            if (!life.expired()) {
+              finish(result, environment);
             }
-            if (SUCCEEDED(result) && environment != nullptr) {
-              environment_ = environment;
-            } else {
-              environment_error_ = FAILED(result) ? result : E_FAIL;
-            }
-            flush();
             return S_OK;
           })
           .Get());
   if (FAILED(started)) {
-    environment_error_ = started;
-    flush();
+    finish(started, nullptr);
   }
 }
 
@@ -790,6 +852,9 @@ void ProtectedPlayback::Create(
     const EncodableValue* arguments,
     std::unique_ptr<MethodResult<EncodableValue>> result) {
   const int64_t id = next_id_++;
+  const auto* params =
+      arguments != nullptr ? std::get_if<EncodableMap>(arguments) : nullptr;
+  const bool clear = params != nullptr && Flag(*params, "clear");
   auto window = std::make_unique<VideoWindow>(
       this, id, arguments != nullptr ? ToJson(*arguments) : std::string("{}"),
       false);
@@ -800,8 +865,8 @@ void ProtectedPlayback::Create(
   players_[id] = std::move(window);
   UpdateTransparency();
   std::weak_ptr<int> life = life_;
-  WithEnvironment([this, life, id](ICoreWebView2Environment* environment,
-                                   HRESULT error) {
+  WithEnvironment(clear, [this, life, id](ICoreWebView2Environment* environment,
+                                          HRESULT error) {
     if (life.expired()) {
       return;
     }
@@ -829,7 +894,7 @@ void ProtectedPlayback::PlayReadyLevel(
     std::unique_ptr<MethodResult<EncodableValue>> result) {
   level_waiters_.push_back(std::move(result));
   if (level_.has_value()) {
-    AnswerLevel();
+    AnswerLevel(*level_);
     return;
   }
   if (probe_running_) {
@@ -838,12 +903,12 @@ void ProtectedPlayback::PlayReadyLevel(
   probe_running_ = true;
   probe_ = std::make_unique<VideoWindow>(this, 0, std::string(), true);
   if (!probe_->Create()) {
-    ProbeFinished("", false);
+    ProbeFinished("error", false);
     return;
   }
   std::weak_ptr<int> life = life_;
-  WithEnvironment([this, life](ICoreWebView2Environment* environment,
-                               HRESULT error) {
+  WithEnvironment(false, [this, life](ICoreWebView2Environment* environment,
+                                      HRESULT error) {
     if (!life.expired() && probe_ != nullptr && probe_running_) {
       probe_->Attach(environment, error);
     }
@@ -859,27 +924,21 @@ void ProtectedPlayback::ProbeFinished(const std::string& level,
   if (definitive) {
     level_ = level;
   }
-  AnswerLevel();
+  AnswerLevel(level);
   if (probe_ != nullptr) {
     probe_->Close();
   }
 }
 
-void ProtectedPlayback::AnswerLevel() {
-  std::string level = level_.value_or(std::string());
+void ProtectedPlayback::AnswerLevel(const std::string& answer) {
   // Hardware PlayReady failed on this PC during this run: software only.
-  if (level == "SL3000" && hardware_failed_) {
-    level = "SL2000";
-  }
+  const std::string level =
+      answer == "SL3000" && hardware_failed_ ? std::string("SL2000") : answer;
   std::vector<std::unique_ptr<MethodResult<EncodableValue>>> waiters =
       std::move(level_waiters_);
   level_waiters_.clear();
   for (auto& waiter : waiters) {
-    if (level.empty()) {
-      waiter->Success();
-    } else {
-      waiter->Success(EncodableValue(level));
-    }
+    waiter->Success(EncodableValue(level));
   }
 }
 

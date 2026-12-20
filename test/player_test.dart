@@ -13,7 +13,7 @@ import 'package:nova_mobile/data/learning_store.dart';
 import 'package:nova_mobile/data/models.dart';
 import 'package:nova_mobile/data/playback_models.dart';
 import 'package:nova_mobile/features/learning/learn_screen.dart';
-import 'package:nova_mobile/features/learning/lesson_pdf_saver.dart';
+import 'package:nova_mobile/core/files/file_saver.dart';
 import 'package:nova_mobile/features/learning/lesson_pdf_screen.dart';
 import 'package:nova_mobile/features/learning/lesson_screen.dart';
 import 'package:nova_mobile/features/learning/quiz_runner.dart';
@@ -1146,9 +1146,9 @@ void main() {
       tester.view.devicePixelRatio = 3.0;
       addTearDown(tester.view.reset);
       final _FakePdfSaver saver = _FakePdfSaver();
-      final LessonPdfSaver Function() realSaver = LessonPdfSaver.factory;
-      LessonPdfSaver.factory = () => saver;
-      addTearDown(() => LessonPdfSaver.factory = realSaver);
+      final FileSaver Function() realSaver = FileSaver.factory;
+      FileSaver.factory = () => saver;
+      addTearDown(() => FileSaver.factory = realSaver);
       final FakeBackend backend = FakeBackend(<String, FakeResponse>{
         'GET /lessons/1023': const FakeResponse(200, <String, Object?>{
           'data': <String, Object?>{
@@ -1219,9 +1219,9 @@ void main() {
       tester.view.devicePixelRatio = 3.0;
       addTearDown(tester.view.reset);
       final _FakePdfSaver saver = _FakePdfSaver(savedPath: r'C:\Users\student\Downloads\Energy - summary.pdf');
-      final LessonPdfSaver Function() realSaver = LessonPdfSaver.factory;
-      LessonPdfSaver.factory = () => saver;
-      addTearDown(() => LessonPdfSaver.factory = realSaver);
+      final FileSaver Function() realSaver = FileSaver.factory;
+      FileSaver.factory = () => saver;
+      addTearDown(() => FileSaver.factory = realSaver);
       final FakeBackend backend = FakeBackend(<String, FakeResponse>{
         'GET /lessons/1023': const FakeResponse(200, <String, Object?>{
           'data': <String, Object?>{
@@ -1526,7 +1526,7 @@ void main() {
 }
 
 /// Records what would be saved and shared (owner decision 2026-10-29).
-class _FakePdfSaver implements LessonPdfSaver {
+class _FakePdfSaver implements FileSaver {
   _FakePdfSaver({this.savedPath});
 
   /// Null as the phones' share sheet; a path as the PC app's Downloads folder.
@@ -1535,7 +1535,7 @@ class _FakePdfSaver implements LessonPdfSaver {
   final List<List<int>> bytes = <List<int>>[];
 
   @override
-  Future<String?> save(String fileName, List<int> data, {Rect? origin}) async {
+  Future<String?> save(String fileName, List<int> data, {String mimeType = 'application/pdf', Rect? origin}) async {
     saved.add(fileName);
     bytes.add(data);
     return savedPath;

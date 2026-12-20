@@ -394,6 +394,21 @@ class _LivePlayerState extends State<LivePlayer> with WidgetsBindingObserver {
       } else if (!clear) {
         final DrmSupport support = await detectDrmSupport();
         if (_disposed) return;
+        // PC app (2026-11-27): a probe without an answer in time plays SL2000.
+        if (isWindowsApp && WindowsProbe.answer == 'unknown') {
+          reportPlaybackDiagnostic(
+            _store.api,
+            content: 'live',
+            contentId: widget.live.id,
+            event: 'software_fallback',
+            reason: 'probe_timeout',
+            category: 'probe_unknown',
+            phase: 'capability',
+            probeMs: WindowsProbe.waitedMs,
+            drm: true,
+            neutral: _neutral,
+          );
+        }
         candidate = switch (support) {
           DrmSupport.hardware || DrmSupport.software when isWindowsApp =>
             policy.playreadyFor(hardware: support == DrmSupport.hardware),
@@ -584,6 +599,7 @@ class _LivePlayerState extends State<LivePlayer> with WidgetsBindingObserver {
   void _play(LiveJoin join) {
     final ProtectedVideoController video = ProtectedVideoController()..addListener(_onVideo);
     if (widget.fullscreen) unawaited(video.setFill(true));
+    if (isWindowsApp) video.onPictureCheck = (PictureCheck check) => _tracePicture(check, clear: join.clear);
     _softwareAsked = false;
     _seenFallbacks = 0;
     _overlay.value = _overlayOf(video.value);
@@ -876,6 +892,27 @@ class _LivePlayerState extends State<LivePlayer> with WidgetsBindingObserver {
       _stage = _LiveStage.failed;
       _failure = category;
     });
+  }
+
+  /// PC app (2026-11-27): what the player page drew after 10 s of playback;
+  /// `waited_ms` is the time the page was hidden.
+  void _tracePicture(PictureCheck check, {required bool clear}) {
+    reportPlaybackDiagnostic(
+      _store.api,
+      content: 'live',
+      contentId: widget.live.id,
+      event: check.blackClearPicture(clear: clear) ? 'drm_no_picture' : 'drm_played_10s',
+      reason: check.visible ? 'page_visible' : 'page_hidden',
+      category: 'picture',
+      phase: check.presented > 0 ? 'presented' : 'not_presented',
+      waitedMs: check.hiddenMs >= 0 ? check.hiddenMs : null,
+      playedMs: check.playedMs,
+      framesDecoded: check.decoded,
+      framesDropped: check.dropped,
+      drm: !clear,
+      neutral: _neutral,
+      clear: clear,
+    );
   }
 
   /// D-070/D-077 mode B: the protected attempt failed on this device —

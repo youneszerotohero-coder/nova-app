@@ -28,7 +28,11 @@
   #define OutputDir "..\..\build\windows\installer"
 #endif
 
-#define AppExe "nova.exe"
+; 2026-11-28: never nova.exe (windows/CMakeLists.txt BINARY_NAME): Windows
+; takes a nova.exe for a known game and the video hole turns opaque black.
+#define AppExe "NovaElearning.exe"
+; The executable up to 0.5.12, removed by the update ([InstallDelete]).
+#define OldAppExe "nova.exe"
 ; Also in lib/core/push/windows_push_platform.dart: Windows links the
 ; notifications to the Start menu shortcut through it.
 #define AppUserModelId "NovaElearning.NOVA"
@@ -74,6 +78,13 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
 
+[InstallDelete]
+; Up to 0.5.12 the app was nova.exe: a leftover would still open the app
+; with the black video hole.
+Type: files; Name: "{app}\{#OldAppExe}"
+Type: files; Name: "{app}\nova.exp"
+Type: files; Name: "{app}\nova.lib"
+
 [Files]
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 #ifdef WebView2Bootstrapper
@@ -86,6 +97,9 @@ Source: "{#WebView2Bootstrapper}"; DestDir: "{tmp}"; DestName: "MicrosoftEdgeWeb
 [Icons]
 Name: "{autoprograms}\NOVA"; Filename: "{app}\{#AppExe}"; AppUserModelID: "{#AppUserModelId}"
 Name: "{autodesktop}\NOVA"; Filename: "{app}\{#AppExe}"; Tasks: desktopicon; AppUserModelID: "{#AppUserModelId}"
+; A NOVA pinned to the taskbar still points to nova.exe: the same shortcut,
+; written again where it exists.
+Name: "{userappdata}\Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar\NOVA"; Filename: "{app}\{#AppExe}"; AppUserModelID: "{#AppUserModelId}"; Flags: uninsneveruninstall; Check: TaskbarPinExists
 
 [Run]
 #ifdef WebView2Bootstrapper
@@ -110,6 +124,11 @@ var
   Version: String;
 begin
   Result := RegQueryStringValue(Root, Key, 'pv', Version) and (Version <> '') and (Version <> '0.0.0.0');
+end;
+
+function TaskbarPinExists(): Boolean;
+begin
+  Result := FileExists(ExpandConstant('{userappdata}\Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar\NOVA.lnk'));
 end;
 
 function NeedsWebView2(): Boolean;

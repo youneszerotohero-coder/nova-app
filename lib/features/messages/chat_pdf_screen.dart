@@ -10,11 +10,13 @@ import '../../core/theme/nova_colors.dart';
 import '../../core/theme/nova_typography.dart';
 import '../../core/widgets/page_scaffold.dart';
 import '../../core/widgets/watermark_overlay.dart';
+import 'chat_download.dart';
 
 /// A PDF sent in a group chat, as Lesson PDFs are shown: its bytes come
-/// through the message's signed URL, stay in memory (never written to
-/// disk) and render under the viewer's moving watermark; the window is
-/// protected from capture like the rest of the app.
+/// through the message's signed URL, stay in memory and render under the
+/// viewer's moving watermark; the window is protected from capture like the
+/// rest of the app. D-233: the download button saves the original file
+/// (share sheet, or Downloads on the PC); only then is it written to disk.
 class ChatPdfScreen extends StatefulWidget {
   const ChatPdfScreen({super.key, required this.roomId, required this.messageId, required this.title});
 
@@ -28,6 +30,8 @@ class ChatPdfScreen extends StatefulWidget {
 
 class _ChatPdfScreenState extends State<ChatPdfScreen> {
   PdfControllerPinch? _controller;
+  List<int>? _bytes;
+  bool _saving = false;
   String? _error;
 
   @override
@@ -42,11 +46,19 @@ class _ChatPdfScreenState extends State<ChatPdfScreen> {
       final List<int> bytes = await app.chat.pdfBytes(widget.roomId, widget.messageId);
       if (!mounted) return;
       setState(() {
+        _bytes = bytes;
         _controller = PdfControllerPinch(document: PdfDocument.openData(Uint8List.fromList(bytes)));
       });
     } on ApiException catch (error) {
       if (mounted) setState(() => _error = apiErrorText(context, error));
     }
+  }
+
+  Future<void> _save(BuildContext button) async {
+    setState(() => _saving = true);
+    await saveChatFile(context, AppScope.of(context).chat,
+        roomId: widget.roomId, messageId: widget.messageId, image: false, bytes: _bytes, button: button);
+    if (mounted) setState(() => _saving = false);
   }
 
   @override
@@ -74,6 +86,16 @@ class _ChatPdfScreenState extends State<ChatPdfScreen> {
                   Expanded(
                     child: Text(widget.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: NovaTypography.textTheme.titleMedium),
                   ),
+                  if (_bytes != null)
+                    Builder(
+                      builder: (BuildContext button) => IconButton(
+                        onPressed: _saving ? null : () => _save(button),
+                        icon: _saving
+                            ? const SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                            : const Icon(Icons.download_rounded),
+                        tooltip: context.tr('chat.download'),
+                      ),
+                    ),
                 ],
               ),
             ),

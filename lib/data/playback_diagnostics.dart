@@ -7,7 +7,10 @@ import '../core/api/nova_api.dart';
 /// (`error_shown`), so the later DRM work knows which devices fail and
 /// where; `auto_resume` (owner decision 2026-10-30) traces each automatic
 /// resume after a network cut: `scheduled` (attempt, wait), `resumed` (the
-/// picture plays again, time since the cut) or `exhausted`. Fixed codes only — never a URL, token or key id. Best effort:
+/// picture plays again, time since the cut) or `exhausted`. The PC app
+/// (2026-11-27) also traces its PlayReady probe ([probeMs]) and what its
+/// player page drew after 10 s of playback (frames decoded and dropped,
+/// [playedMs]). Fixed codes only — never a URL, token or key id. Best effort:
 /// a trace never disturbs playback (web `lib/playback-diagnostics.ts`).
 void reportPlaybackDiagnostic(
   NovaApi? api, {
@@ -21,6 +24,10 @@ void reportPlaybackDiagnostic(
   int? httpStatus,
   int? attempt,
   int? waitedMs,
+  int? playedMs,
+  int? framesDecoded,
+  int? framesDropped,
+  int? probeMs,
   String? robustness,
   bool drm = false,
   bool neutral = true,
@@ -40,6 +47,11 @@ void reportPlaybackDiagnostic(
     if (httpStatus != null && httpStatus > 0) 'http_status': httpStatus,
     'attempt': attempt,
     'waited_ms': waitedMs,
+    // Counters a page could not read (-1) are left out.
+    if (playedMs != null && playedMs >= 0) 'played_ms': playedMs,
+    if (framesDecoded != null && framesDecoded >= 0) 'frames_decoded': framesDecoded,
+    if (framesDropped != null && framesDropped >= 0) 'frames_dropped': framesDropped,
+    if (probeMs != null && probeMs >= 0) 'probe_ms': probeMs,
     if (drm)
       'drm': switch (defaultTargetPlatform) {
         TargetPlatform.iOS => 'fairplay',
